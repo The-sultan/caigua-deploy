@@ -1,0 +1,15 @@
+# deploy/app.conf — caigua-deploy manifest for a Node app. Bash-sourceable, no secrets.
+APP="my-web"                     # /opt/my-web, /var/lib/my-web, /etc/my-web
+CTID=203                         # CTs are 200+; never reuse an ID
+NODE="pve2"                      # ssh alias of the node that hosts the CT
+HOSTNAME="my-web"                # DHCP hostname = the short DNS name the Orbi serves
+CORES=1; MEMORY=512; SWAP=256; DISK=4      # MB / MB / GB
+MAC="BC:24:11:XX:XX:XX"          # generate before first boot; see README (Orbi flow)
+RUNTIME="node"             # Debian nodejs + npm ci --omit=dev
+REPO="git@github.com:The-sultan/my-web.git"
+REF="main"
+REPLICATE_TO="pve1"              # ZFS replication target ("" = none)
+REPLICATE_SCHEDULE="*/15"
+SERVICE_USER="myweb"
+TIMERS=(my-web-job.timer)        # deploy/systemd/* files that `deploy` enables
+SERVICES=(my-web.service)        # long-running services restarted after each deploy

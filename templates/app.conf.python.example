@@ -1,0 +1,15 @@
+# deploy/app.conf — caigua-deploy manifest for a Python (uv) app. Bash-sourceable, no secrets.
+APP="my-api"                     # /opt/my-api, /var/lib/my-api, /etc/my-api
+CTID=202                         # CTs are 200+; never reuse an ID
+NODE="pve2"                      # ssh alias of the node that hosts the CT
+HOSTNAME="my-api"                # DHCP hostname = the short DNS name the Orbi serves
+CORES=1; MEMORY=512; SWAP=256; DISK=4      # MB / MB / GB
+MAC="BC:24:11:XX:XX:XX"          # generate before first boot; see README (Orbi flow)
+RUNTIME="python"
+REPO="git@github.com:The-sultan/my-api.git"
+REF="main"
+REPLICATE_TO="pve1"              # ZFS replication target ("" = none)
+REPLICATE_SCHEDULE="*/15"
+SERVICE_USER="myapi"
+TIMERS=(my-api-job.timer)        # deploy/systemd/* files that `deploy` enables
+SERVICES=(my-api.service)        # long-running services restarted after each deploy

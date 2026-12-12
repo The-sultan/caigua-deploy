@@ -1,0 +1,12 @@
+#!/bin/sh
+# ntfy-notify <title> <message> [priority] [tags]
+# Sends one notification to ntfy.sh. The topic is read from /etc/ntfy/topic (0600, root) and
+# passed to curl through a config on stdin, so it never appears in argv, logs or the journal.
+set -eu
+title="${1:?title}"; msg="${2:?message}"; prio="${3:-default}"; tags="${4:-}"
+topic_file="${NTFY_TOPIC_FILE:-/etc/ntfy/topic}"
+server="${NTFY_SERVER:-https://ntfy.sh}"
+topic="$(tr -d ' \n' < "$topic_file")"
+[ -n "$topic" ] || { echo "ntfy-notify: empty topic file" >&2; exit 1; }
+printf 'url = "%s/%s"\n' "$server" "$topic" | curl -fsS -m 20 --retry 2 -o /dev/null -K - \
+    -H "Title: $title" -H "Priority: $prio" ${tags:+-H "Tags: $tags"} --data-binary "$msg"

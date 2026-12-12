@@ -1,0 +1,5 @@
+# /etc/sudoers.d/<app>: let the service user run ONE root-owned wrapper, nothing else.
+# The wrapper must validate its arguments itself (allowlist). Install with mode 0440;
+# deploy.sh validates every drop-in with `visudo -cf` before installing it.
+Defaults:<user> !requiretty
+<user> ALL=(root) NOPASSWD: /usr/local/sbin/<app>-<wrapper>
