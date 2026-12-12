@@ -1,0 +1,18 @@
+#!/bin/sh
+# ntfy-notify-unit <failed-unit>   (run by ntfy-notify@<failed-unit>.service, as root)
+# One alert per failed unit per NTFY_DEDUPE_MINUTES (default 360): a source that stays broken
+# behind a 30-min timer must not page every 30 minutes. The journal still records every failure.
+set -eu
+unit="${1:?unit}"
+host="$(hostname)"
+window="${NTFY_DEDUPE_MINUTES:-360}"
+state=/var/lib/ntfy-notify
+mkdir -p "$state"; chmod 0700 "$state"
+stamp="$state/$(printf '%s' "$unit" | tr -c 'A-Za-z0-9@._-' '_')"
+if [ -f "$stamp" ] && [ -n "$(find "$stamp" -mmin -"$window" 2>/dev/null)" ]; then
+    echo "ntfy-notify-unit: $unit failed again; alert suppressed (one per ${window} min)"
+    exit 0
+fi
+/usr/local/bin/ntfy-notify "$unit failed on $host" \
+    "Check: ssh root@$host journalctl -u $unit -n 50 --no-pager" high warning
+touch "$stamp"

@@ -71,6 +71,7 @@ cmd_create() {
 cmd_bootstrap() {
     step "Bootstrap CT $CTID (base packages, user, sshd, journald, ntfy, $RUNTIME runtime)"
     push_file "$HERE/templates/ntfy-notify" /usr/local/bin/ntfy-notify root:root 0755
+    push_file "$HERE/templates/ntfy-notify-unit" /usr/local/bin/ntfy-notify-unit root:root 0755
     push_file "$HERE/templates/ntfy-notify@.service" /etc/systemd/system/ntfy-notify@.service root:root 0644
     push_file "$HERE/templates/sshd-caigua.conf" /etc/ssh/sshd_config.d/10-caigua.conf root:root 0644
     push_file "$HERE/templates/journald-caigua.conf" /etc/systemd/journald.conf.d/10-caigua.conf root:root 0644

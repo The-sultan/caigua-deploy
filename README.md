@@ -81,7 +81,9 @@ idempotent: re-running them is the normal way to converge a CT. Works with macOS
 - **Alerts:** `/usr/local/bin/ntfy-notify <title> <message> [priority] [tags]`, topic in
   `/etc/ntfy/topic` (0600, random, one per CT/app, never printed or committed; read with
   `ssh root@<ct> cat /etc/ntfy/topic` when you need to subscribe). Every app unit should set
-  `OnFailure=ntfy-notify@%n.service`. Apps that notify from code can get the topic as a systemd
+  `OnFailure=ntfy-notify@%n.service`; it sends at most one alert per failed unit every 6 h
+  (`NTFY_DEDUPE_MINUTES`), so a source that stays broken behind a 30-min timer doesn't page
+  every 30 min (the journal still has every failure). Apps that notify from code can get the topic as a systemd
   credential (`LoadCredential=ntfy-topic:/etc/ntfy/topic`) without making the file readable.
 - **Backups:** app-level (e.g. a daily SQLite `.backup` into `/var/lib/<app>/backups`), so the
   copies travel with ZFS replication. **TODO:** vzdump to a backup target once the storage

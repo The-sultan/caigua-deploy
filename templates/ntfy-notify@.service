@@ -1,8 +1,8 @@
 # Failure alert: every app unit sets OnFailure=ntfy-notify@%n.service
-# (%i below = the failed unit's name, %H = this CT's hostname).
+# (%i = the failed unit's name). At most one alert per unit every 6 h (ntfy-notify-unit).
 [Unit]
 Description=ntfy alert for failed unit %i
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/ntfy-notify "%i failed on %H" "Check: ssh root@%H journalctl -u %i -n 50 --no-pager" high warning
+ExecStart=/usr/local/bin/ntfy-notify-unit %i
