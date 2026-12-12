@@ -42,9 +42,14 @@ say "app paths: /opt/$APP (code, root), /var/lib/$APP (state, $SERVICE_USER 0700
 say "sshd: root by key only, no passwords, no MOTD"
 passwd -l root >/dev/null 2>&1 || true
 : > /etc/motd
+# Debian 13's template enables both ssh.socket and ssh.service; a reload then fails with
+# "Cannot bind any address" (the socket holds :22). Keep the plain service.
+systemctl disable --now ssh.socket >/dev/null 2>&1 || true
+install -d -m 0755 /run/sshd
 sshd -t
-systemctl enable ssh >/dev/null 2>&1 || true
-systemctl reload-or-restart ssh
+systemctl enable ssh.service >/dev/null 2>&1
+systemctl restart ssh.service
+systemctl is-active --quiet ssh.service
 
 say "ntfy notifier (topic in /etc/ntfy/topic, 0600; never printed)"
 install -d -m 0700 /etc/ntfy

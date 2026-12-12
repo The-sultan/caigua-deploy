@@ -38,7 +38,8 @@ node() {
 
 # Run a shell snippet inside the CT.
 ct() {
-    node "pct exec $CTID -- bash -c $(printf %q "$1")"
+    # fixed locale: the admin machine's LC_*/LANG travel over SSH and don't exist in the CT
+    node "pct exec $CTID -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 bash -c $(printf %q "$1")"
 }
 
 node_tmp() {
