@@ -48,7 +48,7 @@ systemctl disable --now ssh.socket >/dev/null 2>&1 || true
 install -d -m 0755 /run/sshd
 sshd -t
 systemctl enable ssh.service >/dev/null 2>&1
-systemctl restart ssh.service
+systemctl reload-or-restart ssh.service     # reload when running: open sessions are never touched
 systemctl is-active --quiet ssh.service
 
 say "ntfy notifier (topic in /etc/ntfy/topic, 0600; never printed)"

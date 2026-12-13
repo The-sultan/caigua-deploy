@@ -7,15 +7,15 @@
 #           add-key admin|mcp <pubkey-file> <label> | remove-key <label>
 #           push-secrets <local-file> <dest> [owner:group] [mode]
 #
-# It talks to the Proxmox node over SSH (alias NODE in ~/.ssh/config) and to the CT only through
-# `pct exec` / `pct push` on that node. See README.md.
+# It talks to the Proxmox node over SSH (NODE_HOST_<node> + ADMIN_KEY from defaults.conf; no
+# ~/.ssh/config alias needed) and to the CT only through `pct exec` / `pct push`. See README.md.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$HERE/lib/common.sh"
 
-usage() { sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+usage() { sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 
 DRY_RUN=0
 while [[ $# -gt 0 && $1 == --* ]]; do
@@ -28,6 +28,7 @@ done
 [[ $# -ge 2 ]] || usage
 APP_DIR="$(cd "$1" && pwd)"; CMD="$2"; shift 2
 load_manifest "$APP_DIR"
+resolve_node
 
 cmd_create() {
     step "Preflight on $NODE"
@@ -73,6 +74,7 @@ cmd_bootstrap() {
     push_file "$HERE/templates/ntfy-notify" /usr/local/bin/ntfy-notify root:root 0755
     push_file "$HERE/templates/ntfy-notify-unit" /usr/local/bin/ntfy-notify-unit root:root 0755
     push_file "$HERE/templates/ntfy-notify@.service" /etc/systemd/system/ntfy-notify@.service root:root 0644
+    push_file "$HERE/templates/ntfy-notify-clear@.service" /etc/systemd/system/ntfy-notify-clear@.service root:root 0644
     push_file "$HERE/templates/sshd-caigua.conf" /etc/ssh/sshd_config.d/10-caigua.conf root:root 0644
     push_file "$HERE/templates/journald-caigua.conf" /etc/systemd/journald.conf.d/10-caigua.conf root:root 0644
     ct_script "$HERE/lib/ct-bootstrap.sh" \

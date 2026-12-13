@@ -27,13 +27,32 @@ load_manifest() {
     [[ $APP =~ ^[a-z][a-z0-9-]+$ && $SERVICE_USER =~ ^[a-z][a-z0-9-]+$ ]] || die "APP / SERVICE_USER: lowercase names only"
 }
 
+# How to reach the node: CAIGUA_SSH_TARGET_<node> (your own alias) if set, otherwise
+# NODE_USER@NODE_HOST_<node> with ADMIN_KEY and IdentitiesOnly, so no ~/.ssh/config is needed.
+# Sets NODE_SSH (array) and NODE_TARGET (for messages). Called once after load_manifest.
+resolve_node() {
+    local override="CAIGUA_SSH_TARGET_$NODE" host="NODE_HOST_$NODE"
+    if [[ -n ${!override:-} ]]; then
+        NODE_TARGET="${!override}"
+        NODE_SSH=(ssh "${SSH_OPTS[@]}" "$NODE_TARGET")
+        return 0
+    fi
+    [[ -n ${!host:-} ]] || die "no address for node '$NODE': set NODE_HOST_$NODE in defaults.conf (or CAIGUA_SSH_TARGET_$NODE)"
+    if [[ ! -f $ADMIN_KEY ]]; then
+        local msg="admin SSH key $ADMIN_KEY not found. Put the key for the Proxmox nodes there, set CAIGUA_ADMIN_KEY=/path/to/key, or set CAIGUA_SSH_TARGET_$NODE to an ssh alias"
+        [[ $DRY_RUN -eq 1 ]] && warn "$msg" || die "$msg"
+    fi
+    NODE_TARGET="$NODE_USER@${!host}"
+    NODE_SSH=(ssh "${SSH_OPTS[@]}" -i "$ADMIN_KEY" -o IdentitiesOnly=yes -l "$NODE_USER" "${!host}")
+}
+
 # Run a command on the Proxmox node (or print it with --dry-run).
 node() {
     if [[ $DRY_RUN -eq 1 ]]; then
-        printf '  [dry-run] ssh %s %s\n' "$NODE" "$*"
+        printf '  [dry-run] ssh %s %s\n' "$NODE_TARGET" "$*"
         return 0
     fi
-    ssh "${SSH_OPTS[@]}" "$NODE" "$@"
+    "${NODE_SSH[@]}" "$@"
 }
 
 # Run a shell snippet inside the CT.
@@ -48,8 +67,8 @@ node_tmp() {
 
 # stdin -> file on the node (mode 0600)
 node_write() {
-    if [[ $DRY_RUN -eq 1 ]]; then printf '  [dry-run] write stdin to %s:%s\n' "$NODE" "$1"; cat >/dev/null; return 0; fi
-    ssh "${SSH_OPTS[@]}" "$NODE" "umask 077; cat > $(printf %q "$1")"
+    if [[ $DRY_RUN -eq 1 ]]; then printf '  [dry-run] write stdin to %s:%s\n' "$NODE_TARGET" "$1"; cat >/dev/null; return 0; fi
+    "${NODE_SSH[@]}" "umask 077; cat > $(printf %q "$1")"
 }
 
 # Copy a local file into the CT with owner and mode. Never prints the contents.
@@ -86,11 +105,18 @@ ct_script() {
     ct "$env bash $name"
 }
 
+# authorized_keys lines for root: every ADMIN_PUBKEYS file that exists, each key once.
 admin_keys_blob() {
-    local f out=""
+    local f k out="" seen=" " n=0
     for f in "${ADMIN_PUBKEYS[@]}"; do
-        out+="$(read_pubkey "$f") admin:$(basename "$f" .pub)"$'\n'
+        [[ -f $f ]] || { warn "admin key $f not found; skipped"; continue; }
+        k="$(read_pubkey "$f")"
+        [[ $seen == *" ${k#* } "* ]] && continue        # same key listed twice
+        seen+="${k#* } "
+        out+="$k admin:$(basename "$f" .pub)"$'\n'
+        n=$((n + 1))
     done
+    [[ $n -gt 0 ]] || die "none of ADMIN_PUBKEYS exist; the CT would have no admin key"
     printf '%s' "$out"
 }
 
@@ -119,10 +145,26 @@ wait_for_network() {
     die "no IPv4 address on eth0 after 60 s"
 }
 
-# GitHub's published SSH host keys (from the GitHub API on this machine), as known_hosts lines.
+# GitHub's published SSH host keys as known_hosts lines, from the unauthenticated
+# https://api.github.com/meta (curl + jq, or python3 without jq); `gh api meta` only as a fallback.
 github_known_hosts() {
-    command -v gh >/dev/null || die "gh is required to pin GitHub's host keys"
-    gh api meta --jq '.ssh_keys[] | "github.com " + .'
+    local meta="" out=""
+    if command -v curl >/dev/null; then
+        meta="$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' https://api.github.com/meta 2>/dev/null || true)"
+    fi
+    if [[ -n $meta ]]; then
+        if command -v jq >/dev/null; then
+            out="$(jq -r '.ssh_keys[] | "github.com " + .' <<<"$meta" 2>/dev/null || true)"
+        elif command -v python3 >/dev/null; then
+            out="$(python3 -c 'import json,sys; [print("github.com " + k) for k in json.load(sys.stdin)["ssh_keys"]]' <<<"$meta" 2>/dev/null || true)"
+        fi
+    fi
+    if [[ -z $out ]] && command -v gh >/dev/null; then
+        out="$(gh api meta --jq '.ssh_keys[] | "github.com " + .' 2>/dev/null || true)"
+    fi
+    grep -qE '^github\.com (ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) AAAA' <<<"$out" \
+        || die "could not get GitHub's SSH host keys (needs curl + jq or python3, or gh)"
+    printf '%s\n' "$out"
 }
 
 repo_slug() { sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##' <<<"$REPO"; }

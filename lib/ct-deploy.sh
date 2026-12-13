@@ -37,14 +37,21 @@ esac
 D="$SRC/deploy"
 installed_list="$ROOT/.installed-units"
 new_list="$(mktemp)"
+changed_units=" "     # unit files whose content changed in this deploy (new ones included)
+
+sum() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
 if [ -d "$D/systemd" ]; then
     say "systemd units"
     for f in "$D"/systemd/*; do
         [ -f "$f" ] || continue
-        install -m 0644 "$f" "/etc/systemd/system/$(basename "$f")"
-        basename "$f" >> "$new_list"
+        u="$(basename "$f")"; dest="/etc/systemd/system/$u"
+        before="$(sum "$dest")"
+        install -m 0644 "$f" "$dest"
+        [ "$before" = "$(sum "$dest")" ] || changed_units="$changed_units$u "
+        echo "$u" >> "$new_list"
     done
+    [ "$changed_units" = " " ] && say "unit files unchanged" || say "changed unit files:${changed_units% }"
 fi
 # units removed from the app since the last deploy
 if [ -f "$installed_list" ]; then
@@ -92,6 +99,12 @@ if [ "$ENABLE_TIMERS" = 1 ] && [ -n "$TIMERS" ]; then
     say "enable timers: $TIMERS"
     # shellcheck disable=SC2086
     systemctl enable --now $TIMERS >/dev/null
+    # daemon-reload alone keeps an active timer on its old schedule; restart only the changed ones
+    for t in $TIMERS; do
+        case "$changed_units" in
+            *" $t "*) say "restart $t (unit file changed)"; systemctl restart "$t" ;;
+        esac
+    done
 else
     say "timers left as they are (--no-timers): $TIMERS"
 fi

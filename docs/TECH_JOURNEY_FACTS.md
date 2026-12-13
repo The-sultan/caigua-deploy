@@ -1,13 +1,18 @@
 # Tech Journey facts: caigua-deploy and health-data on CT 201
 
-Raw facts for the Tech Journey docs. Verified on 2026-12-12. No secrets.
+Raw facts for the Tech Journey docs. Verified on 2026-12-12; admin-portability changes on 2026-12-13. No secrets.
 
 ## The pattern: caigua-deploy
 
 - **What it is:** one unprivileged Debian 13 CT per app on the caigua-lab cluster (3 nodes, Proxmox VE 9.2.32).
 - **Tools:** bash plus the Proxmox CLI (`pct`, `pvesr`, `pveam`, `pvesh`). No Ansible, Terraform or community scripts, and no `curl | bash`.
-- **Admin machine:** the Mac, with bash 3.2 compatibility.
-- **How it reaches the cluster:** `deploy.sh` talks only to the node alias over SSH (key `~/.ssh/id_ed25519_pve`, user root). It reaches the CT through `pct exec` / `pct push`, and never scans the network.
+- **Admin machines:** the Mac (bash 3.2) and the Surface (WSL Ubuntu, bash 5). Either can run every command.
+- **How it reaches the cluster:** `deploy.sh` connects by IP from a node table in `defaults.conf` (pve1 192.168.0.251, pve2 .252, pve3 .253), as `root`, with an explicit key (`ADMIN_KEY`, default `~/.ssh/id_ed25519_pve`) and `IdentitiesOnly`. No `~/.ssh/config` alias is needed.
+  - `CAIGUA_SSH_TARGET_<node>` lets someone use their own alias instead.
+  - `CAIGUA_ADMIN_KEY` points to a key stored elsewhere.
+  - It reaches the CT through `pct exec` / `pct push`, and never scans the network.
+- **Admin keys in new CTs:** `ADMIN_PUBKEYS` = this machine's `$ADMIN_KEY.pub` plus `keys/surface-admin.pub` (the Surface's key, `farid@surface-pve`, committed). Missing files are skipped, and duplicate keys are installed once.
+- **Tools needed on an admin machine:** bash, ssh, curl, and jq or python3. `gh` is optional.
 - **Repo:** https://github.com/The-sultan/caigua-deploy (public; published 2026-12-13, commit author is the GitHub noreply address).
 
 ### Repo layout
@@ -18,8 +23,10 @@ defaults.conf                cluster-wide defaults (overridable per app)
 lib/common.sh                helpers: manifest validation, node/ct exec, push_file, keys, deploy key
 lib/ct-bootstrap.sh          runs inside the CT: packages, user, sshd, journald, ntfy, runtime
 lib/ct-deploy.sh             runs inside the CT: checkout, build, install deploy/*, timers
-templates/                   ntfy-notify, ntfy-notify-unit, ntfy-notify@.service, sshd-caigua.conf,
-                             journald-caigua.conf, sudoers.template, app.conf.{python,node}.example
+keys/                        public keys of the other admin machines (surface-admin.pub)
+templates/                   ntfy-notify, ntfy-notify-unit, ntfy-notify@.service,
+                             ntfy-notify-clear@.service, sshd-caigua.conf, journald-caigua.conf,
+                             sudoers.template, app.conf.{python,node}.example
 README.md                    commands, how to add an app, conventions, Orbi flow, troubleshooting
 docs/TECH_JOURNEY_FACTS.md   this file
 ```
@@ -37,17 +44,18 @@ docs/TECH_JOURNEY_FACTS.md   this file
   - ntfy notifier and a random per-CT topic;
   - runtime: uv pinned by SHA-256, or Debian nodejs.
 - `deploy [ref] [--no-timers]`:
-  - the per-CT read-only GitHub deploy key, generated in the CT and registered with `gh repo deploy-key add`;
-  - GitHub host keys pinned from `gh api meta`;
+  - the per-CT read-only GitHub deploy key, generated in the CT. It is registered with `gh repo deploy-key add` when `gh` is authenticated; otherwise `deploy` prints the manual steps and stops;
+  - GitHub host keys pinned from the public `https://api.github.com/meta` (curl + jq, or python3); `gh api meta` only as a fallback;
   - fetch, then a detached checkout of the ref;
   - build: `uv sync --frozen --no-dev` or `npm ci --omit=dev`;
   - installs the app's `deploy/` directory **from the checked-out ref**;
-  - enables timers and services, and writes `/opt/<app>/DEPLOYED`.
+  - enables timers and services, and writes `/opt/<app>/DEPLOYED`;
+  - restarts only the timers whose unit file changed in this deploy (checksum before/after install), so a new schedule takes effect; unchanged timers are left alone.
 - `timers on|off`, `status`, `logs [unit] [-n N]`.
 - Keys:
   - `add-key admin|mcp <pub> <label>`: an mcp key gets the app's forced-command template;
   - `remove-key <label>`.
-- `push-secrets <file> <dest> [owner:group] [mode]`: contents are never printed. It goes Mac → node temp file (0600) → `pct push` → deletes the temp file.
+- `push-secrets <file> <dest> [owner:group] [mode]`: contents are never printed. It goes admin machine → node temp file (0600) → `pct push` → deletes the temp file.
 
 ### Manifest: `deploy/app.conf` in the app repo
 
@@ -73,7 +81,7 @@ docs/TECH_JOURNEY_FACTS.md   this file
 ### Conventions
 
 - **IDs:** VMs 100+, CTs 200+, never reused. Existing guests: VM 100 haos (pve1), CT 200 roon (pve3), CT 201 health-data (pve2).
-- **CT settings:** unprivileged, `nesting=1`, `onboot=1`, template `debian-13-standard_13.6-1_amd64.tar.zst`, `vmbr0`, DHCP, timezone America/Montevideo, tags `caigua-deploy;<app>`. No HA. ZFS replication to another node.
+- **CT settings:** unprivileged, `nesting=1`, `onboot=1`, template `debian-13-standard_13.6-1_amd64.tar.zst`, `vmbr0`, DHCP, timezone America/Montevideo, tags `caigua-deploy;<app>`. No High Availability. ZFS replication to another node.
 - **Paths:**
 
 | what | path | owner / mode |
@@ -97,6 +105,8 @@ docs/TECH_JOURNEY_FACTS.md   this file
 - **Notifier:** `/usr/local/bin/ntfy-notify <title> <message> [priority] [tags]`. The topic goes in through `curl -K -`, never in argv.
 - **Topic:** `caigua-<app>-<24 random chars>`, one per CT/app, generated at bootstrap. Never printed or committed: it was shown to the user once to subscribe.
 - **Unit failures:** every app unit has `OnFailure=ntfy-notify@%n.service`, which goes through `ntfy-notify-unit`. At most one alert per unit every 6 h; state in `/var/lib/ntfy-notify`.
+- **Reset on recovery (opt-in):** a unit adds `OnSuccess=ntfy-notify-clear@%n.service` (systemd 257 in Debian 13). A success removes the unit's stamp, so the next failure alerts at once.
+- **Recovery message:** with `NTFY_NOTIFY_RECOVERY=1` in `/etc/ntfy/notify.conf`, a success after a failure also sends one "recovered" notification. Off by default.
 - **Alerts sent from app code:** the topic arrives as a systemd credential (`LoadCredential=ntfy-topic:/etc/ntfy/topic`), so the service user can't read the file.
 
 ### Backups

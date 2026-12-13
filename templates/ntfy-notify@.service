@@ -5,4 +5,5 @@ Description=ntfy alert for failed unit %i
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/ntfy/notify.conf
 ExecStart=/usr/local/bin/ntfy-notify-unit %i

@@ -1,0 +1,10 @@
+# Recovery: app units opt in with OnSuccess=ntfy-notify-clear@%n.service (systemd >= 249).
+# Clears the unit's alert stamp so the next failure alerts at once; with NTFY_NOTIFY_RECOVERY=1
+# in /etc/ntfy/notify.conf it also sends one "recovered" notification (only after a failure).
+[Unit]
+Description=Clear the ntfy alert stamp of %i after a success
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/ntfy/notify.conf
+ExecStart=/usr/local/bin/ntfy-notify-unit --clear %i
