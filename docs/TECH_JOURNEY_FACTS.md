@@ -8,7 +8,7 @@ Raw facts for the Tech Journey docs. Verified on 2026-12-12. No secrets.
 - **Tools:** bash plus the Proxmox CLI (`pct`, `pvesr`, `pveam`, `pvesh`). No Ansible, Terraform or community scripts, and no `curl | bash`.
 - **Admin machine:** the Mac, with bash 3.2 compatibility.
 - **How it reaches the cluster:** `deploy.sh` talks only to the node alias over SSH (key `~/.ssh/id_ed25519_pve`, user root). It reaches the CT through `pct exec` / `pct push`, and never scans the network.
-- **Repo:** local at `~/Development/caigua-deploy`, 3 commits. GitHub repo `The-sultan/caigua-deploy` (private) not created yet: waiting for the user's OK.
+- **Repo:** https://github.com/The-sultan/caigua-deploy (public; published 2026-12-13, commit author is the GitHub noreply address).
 
 ### Repo layout
 
